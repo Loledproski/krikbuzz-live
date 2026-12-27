@@ -83,6 +83,20 @@ npm run start      # production server (after npm run build)
 
 `npm run test:live` targets the deployed Render URL by default. Set `LIVE_URL` to test another deployment and `CLIENTS` to change the client count. It reports the delivery spread for one live ball and verifies ordered replay after reconnecting with `since=<last-seq>`.
 
+### Latest live verification
+
+The deployed Render service passed the 50-client WebSocket latency and reconnect test on 2026-12-27:
+
+| Check | Result |
+| --- | --- |
+| Clients connected | 50 |
+| Live ball delivered to every client | Pass |
+| Fan-out arrival spread | 198.2 ms (under the 1-second target) |
+| Reconnect replay | Pass; `since=120` replayed sequence `121` first and in order |
+| Overall result | **Pass** |
+
+The same deployment returned `200 {"status":"ok"}` from `GET /api/health`.
+
 ## Configuration
 
 Copy the checked-in [.env.example](.env.example) to `.env` for local development. The demo works without any variables, using the in-memory store and simulated matches.
