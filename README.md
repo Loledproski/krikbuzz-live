@@ -1,57 +1,138 @@
 # Krikbuzz Live
 
-A real-time live cricket match centre powered by Express, **Socket.IO**, native **WebSockets (`ws`)**, **PostgreSQL (Cloud SQL + Drizzle ORM)**, **Firebase Authentication + bcrypt/JWT auth**, React 19, Tailwind CSS v4, and the Gemini Interactions API (`gemini-helium`).
+> A real-time cricket match centre for every ball, prediction, conversation, and momentum swing.
 
-## Demo Matches vs. Real Matches
+[![Live demo](https://img.shields.io/badge/live-demo-krikbuzz--live--js1j.onrender.com-16a34a?logo=render&logoColor=white)](https://krikbuzz-live-js1j.onrender.com)
+[![CI](https://github.com/Loledproski/krikbuzz-live/actions/workflows/ci.yml/badge.svg)](https://github.com/Loledproski/krikbuzz-live/actions/workflows/ci.yml)
+[![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111827)](https://react.dev/)
 
-- **Demo Match (`id: "demo"`) — Always Live**: Driven entirely by the backend ball simulator (`src/server/simulator.ts`), generating a delivery every 3 seconds and looping continuously even when zero fans are connected. Every delivery is assigned a strictly increasing sequence number (`seq`), persisted to PostgreSQL, and broadcast in real time over both Socket.IO (`/socket.io`) and native WebSocket (`/ws`).
-- **Simulated Multi-Match Hub**: Additional live, upcoming, and completed T20, ODI, and Test fixtures with full Sofascore-style statistics (Worm & Manhattan charts, Phase Breakdowns, Partnerships, Playing XIs, Toss/Venue/Pitch/Weather, Recent Form, Head-to-Head, Points Tables, and clickable Player Profile comparisons).
-- **Real Matches (`GET /api/real-matches`)**: Dedicated section completely isolated from simulated fixtures. When `CRICKET_API_KEY` is configured on the server, real fixtures are fetched from the external API. When unconfigured, an honest empty state explains that real match integration is optional—simulated scores are never presented as real matches.
+Krikbuzz Live is a full-stack live cricket experience built around a sequenced ball engine and a resilient real-time hub. It combines a React 19 PWA, Express, Socket.IO, native WebSockets, PostgreSQL with Drizzle ORM, Firebase authentication, and optional Gemini-powered commentary and match Q&A.
 
-## Architecture Highlights
+## Try it live
 
-- **PostgreSQL Persistence (`src/db/schema.ts`, `src/db/index.ts`, `src/server/store.ts`)**: Relational schema managed with **Drizzle ORM** (11 tables: `users`, `series`, `matches`, `innings`, `players`, `balls`, `predictions`, `prediction_scores`, `chat_messages`, `innings_summaries`, `app_meta`) paired with a synchronized in-memory read cache and sequential FIFO write queue for sub-millisecond 50+ client broadcast latency.
-- **Dual Authentication (`src/server/auth.ts`, `src/lib/firebase.ts`)**:
-  - **Firebase Google Sign-In** verified cryptographically via `firebase-admin` (`verifyIdToken`) and synced into the `users` table.
-  - **Email/Password Auth** (`POST /api/auth/signup`, `POST /api/auth/login`) using scrypt/bcrypt-equivalent hashing and HMAC-signed Bearer tokens for REST contract tests.
-  - Server-enforced `fan` and `admin` roles.
-- **Unified Real-Time Hub (`src/server/wsHub.ts`)**:
-  - **Socket.IO (`/socket.io`)**: Used by the React client for room subscriptions (`match:<id>`, `hub`), automatic reconnection, and `sync` replay.
-  - **Native WebSocket (`/ws?matchId=<id>&since=<seq>`)**: Maintained for direct WebSocket contract tests and ordered replay-before-live catch-up.
-- **Sequenced Ball Engine (`src/shared/cricketEngine.ts`)**: Pure, unit-tested scoring engine covering legal balls vs. wides/no-balls, strike rotation, extras, fall of wickets, prediction buckets (`0-5`, `6-10`, `11+`), over locks, scoring (`10` exact / `3` adjacent), leaderboard tie-breaking, and analytics.
-- **AI Guardrails (`src/server/gemini.ts`)**: Async live commentary, chat moderation (`422` on abuse + `429` at 5 msgs/10s), grounded **Ask the Match** with numeric verification, and automatic innings summaries, protected by a timeout and quota cooldown circuit breaker.
-- **Admin Dashboard (`GET /api/admin/overview`, `POST /api/matches/:id/simulate`)**: Admin-only simulator controls (`start`, `stop`, `step`, `four`, `six`, `wicket`, `wide`, `noball`, `reset`, interval speed) plus live connected client and PostgreSQL row counts.
+Open the [Krikbuzz Live demo](https://krikbuzz-live-js1j.onrender.com). The demo arena works without external API keys and starts with simulated fixtures immediately. The free Render instance may take a few seconds to wake after inactivity.
 
-## Note on ORM Selection
+## What makes it different
 
-This workspace uses Cloud SQL PostgreSQL with **Drizzle ORM** (`drizzle-orm` + `drizzle-kit` + `pg`) as required by the hosted Cloud SQL environment rather than Prisma. All relational tables, foreign keys, unique constraints, and migrations are defined in `src/db/schema.ts` and `src/db/drizzle.config.ts`.
+| Experience | What it includes |
+| --- | --- |
+| Demo Arena | An always-live ball simulator with strict sequence numbers, replay, over locks, wickets, extras, and momentum. |
+| Match Hub | Live, upcoming, and completed T20, ODI, and Test fixtures with scorecards, partnerships, form, points tables, and player comparisons. |
+| Real Matches | A separate real-world match surface that never presents simulated scores as real scores. Configure a cricket provider when you are ready. |
+| Fan layer | Sign-up/login, over predictions, leaderboards, fan chat, online presence, and PWA installation. |
+| AI match desk | Grounded commentary, moderation, innings summaries, and “Ask the Match” with numeric fact checks when Gemini is configured. |
+| Admin controls | Protected simulator controls, match stepping, force events, connection metrics, and persistence diagnostics. |
 
-## Required API Contract
+## Architecture at a glance
 
-- `GET /api/health` → `{ "status": "ok" }`
-- `POST /api/auth/signup` `{ email, password, name }` → `{ token, user }` (role: `fan`)
-- `POST /api/auth/login` `{ email, password }` → `{ token, user }`
-- `GET /api/auth/me` (Bearer token — supports app token or Firebase ID token)
-- `GET /api/matches`
-- `GET /api/matches/:id/balls?since=<seq>` → `{ balls: [...] }`
-- `GET /api/real-matches` → `{ configured, provider, matches, message }`
-- `GET /api/admin/overview` (Admin Bearer auth only)
-- `WS /ws?matchId=<id>&since=<seq>` and `Socket.IO /socket.io` → `{ type: "ball", seq, ball, ... }`
-- `POST /api/matches/:id/predictions` `{ innings, over, bucket }` (Bearer auth)
-- `GET /api/matches/:id/leaderboard`
-- `POST /api/matches/:id/chat` `{ text }` (Bearer auth; 5 msgs / 10s → HTTP 429; abuse → HTTP 422)
-- `POST /api/matches/:id/ask` `{ question }` → `{ answer, grounded, refused, factsUsed }`
-- `POST /api/matches/:id/simulate` (Admin Bearer auth only)
-
-## Running Tests
-
-```bash
-npx tsx --test src/shared/cricketEngine.test.ts
-npm run lint
-npm run build
+```text
+React 19 + Vite + Tailwind CSS
+              │
+              ├── REST API ───────────────┐
+              ├── Socket.IO rooms         │
+              └── native WebSocket /ws   │
+                                          ▼
+                              Express + sequenced ball engine
+                                          │
+                         ┌────────────────┼────────────────┐
+                         ▼                ▼                ▼
+                    PostgreSQL       Gemini API       Cricket provider
+                   (Drizzle ORM)   (optional AI)      (optional real data)
 ```
 
-## Scaling Notes
+The backend keeps an in-memory cache for fast fan-out and falls back to memory-only mode when SQL variables are absent. Production deployments should configure PostgreSQL for durable users, predictions, chat, and match history.
 
-1. **Multi-instance Pub/Sub**: Set `REDIS_URL` to back the `MatchEventBus` (`src/server/pubsub.ts`) and Socket.IO Redis adapter across multiple Node instances.
-2. **Database Scaling**: Indexed `balls(match_id, seq)` supports fast `since=<seq>` catch-up queries; read replicas and materialized scorecard snapshots prevent hot-path recomputation at 100k+ concurrent fans.
+## Run locally
+
+Requirements: Node.js 20 or newer and npm.
+
+```bash
+git clone https://github.com/Loledproski/krikbuzz-live.git
+cd krikbuzz-live
+npm ci
+npm run dev
+```
+
+Open `http://localhost:3000`.
+
+Useful commands:
+
+```bash
+npm run lint       # TypeScript validation
+npm test           # scoring-engine tests
+npm run build      # production client build
+npm run start      # production server (after npm run build)
+```
+
+## Configuration
+
+Copy `.env.example` to `.env` for local development. The demo works without any variables, using the in-memory store and simulated matches.
+
+| Variable | Required for | Notes |
+| --- | --- | --- |
+| `NODE_ENV` | Production | Set to `production` on the host. |
+| `SESSION_SECRET` | Durable auth | Use a long random value in production. |
+| `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD` | PostgreSQL persistence | Enables durable match, user, prediction, and chat data. |
+| `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | Drizzle tooling | Admin credentials used for schema/migration operations. |
+| `GEMINI_API_KEY` | AI features | Enables grounded commentary, moderation, summaries, and Q&A. |
+| `CRICKET_API_KEY` | Real matches | Enables the external real-match provider; simulated data stays isolated. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Preconfigured admin | Optional; otherwise the first user can claim admin once. |
+| `REDIS_URL` | Multi-instance scaling | Optional pub/sub transport for horizontally scaled real-time servers. |
+
+Never commit `.env` files, service credentials, private keys, or API keys. Use the host’s secret manager/environment settings instead.
+
+## Deploy to Render
+
+The production service is a Render Web Service configured with:
+
+```text
+Build command:  npm ci && npm run build
+Start command:  npm run start
+Health check:   /api/health
+```
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full deployment checklist and production configuration notes.
+
+## API and real-time contracts
+
+The core contract is documented in [docs/API.md](docs/API.md). The most important endpoints are:
+
+| Surface | Contract |
+| --- | --- |
+| Health | `GET /api/health` → `{ "status": "ok" }` |
+| Matches | `GET /api/matches` and `GET /api/matches/:id/balls?since=<seq>` |
+| Auth | `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me` |
+| Real matches | `GET /api/real-matches` → configured provider state plus normalized fixtures |
+| Socket.IO | `/socket.io` with `match:<id>` and `hub` rooms |
+| WebSocket | `/ws?matchId=<id>&since=<seq>` with ordered replay-before-live catch-up |
+| Fan features | predictions, leaderboard, moderated chat, and grounded match Q&A |
+
+## Repository map
+
+```text
+src/App.tsx                 Application shell and view routing
+src/components/             Match, scorecard, fan, admin, and PWA UI
+src/hooks/                  Socket, online-state, install, and commentary hooks
+src/server/                 Auth, simulator, AI, real-match sync, store, and hubs
+src/shared/                 Scoring engine, parsers, catalog, types, and tests
+src/db/                     Drizzle schema and PostgreSQL integration
+public/                     PWA icons and bundled public assets
+docs/                       API, deployment, and maintainer documentation
+```
+
+## Engineering principles
+
+- Simulated fixtures and real-world fixtures are explicitly separated.
+- Every live ball has a monotonic sequence number for replay and reconnect safety.
+- AI responses are grounded, rate-limited, timeout-protected, and never on the critical ball-delivery path.
+- Authentication and admin actions are enforced server-side.
+- The scoring engine is pure and testable independently from the UI and transport layers.
+
+## Contributing
+
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Run `npm run lint`, `npm test`, and `npm run build` locally before submitting changes.
+
+## Security
+
+For security-sensitive reports, follow [SECURITY.md](SECURITY.md) instead of opening a public issue with credentials or exploit details.

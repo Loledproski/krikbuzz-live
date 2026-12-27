@@ -1,7 +1,8 @@
 {
-  "name": "react-example",
+  "name": "krikbuzz-live",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "A real-time cricket match centre with ball-by-ball WebSockets, fan predictions, moderated chat, and grounded AI commentary.",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
