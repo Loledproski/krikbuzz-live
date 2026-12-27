@@ -2,7 +2,7 @@
 
 > A real-time cricket match centre for every ball, prediction, conversation, and momentum swing.
 
-[![Live demo](https://img.shields.io/badge/live-demo-krikbuzz--live--js1j.onrender.com-16a34a?logo=render&logoColor=white)](https://krikbuzz-live-js1j.onrender.com)
+[![Live demo](https://img.shields.io/badge/Live%20Demo-Krikbuzz%20Live-16a34a?logo=render&logoColor=white)](https://krikbuzz-live-js1j.onrender.com)
 [![CI](https://img.shields.io/badge/CI-npm%20test%20%2B%20build-16a34a?logo=githubactions&logoColor=white)](https://github.com/Loledproski/krikbuzz-live/actions/workflows/ci.yml)
 [![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111827)](https://react.dev/)
