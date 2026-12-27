@@ -11,7 +11,7 @@ Krikbuzz Live is a full-stack live cricket experience built around a sequenced b
 
 ## Try it live
 
-Open the [Krikbuzz Live demo](https://krikbuzz-live-js1j.onrender.com). The demo arena works without external API keys and starts with simulated fixtures immediately. The free Render instance may take a few seconds to wake after inactivity.
+Open the [Krikbuzz Live](https://krikbuzz-live-js1j.onrender.com). The demo arena works without external API keys and starts with simulated fixtures immediately. The free Render instance may take a few seconds to wake after inactivity.
 
 ## What makes it different
 
