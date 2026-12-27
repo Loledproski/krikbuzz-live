@@ -7,7 +7,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111827)](https://react.dev/)
 
-Krikbuzz Live is a full-stack live cricket experience built around a sequenced ball engine and a resilient real-time hub. It combines a React 19 PWA, Express, Socket.IO, native WebSockets, PostgreSQL with Drizzle ORM, Firebase authentication, and optional Gemini-powered commentary and match Q&A.
+Krikbuzz Live is a full-stack live cricket experience built around a sequenced ball engine and a resilient real-time hub. It combines a React 19 PWA, Express, Socket.IO, native WebSockets, PostgreSQL with Drizzle ORM, Firebase authentication, and optional Gemini-powered moderation and match Q&A.
 
 ## Try it live
 
@@ -21,8 +21,23 @@ Open the [Krikbuzz Live](https://krikbuzz-live-js1j.onrender.com). The demo aren
 | Match Hub | Live, upcoming, and completed T20, ODI, and Test fixtures with scorecards, partnerships, form, points tables, and player comparisons. |
 | Real Matches | A separate real-world match surface that never presents simulated scores as real scores. Configure a cricket provider when you are ready. |
 | Fan layer | Sign-up/login, over predictions, leaderboards, fan chat, online presence, and PWA installation. |
-| AI match desk | Grounded commentary, moderation, innings summaries, and “Ask the Match” with numeric fact checks when Gemini is configured. |
+| AI match desk | Grounded “Ask the Match” and moderation with numeric fact checks; deterministic ball commentary and innings highlights keep the demo useful when Gemini is unavailable. |
 | Admin controls | Protected simulator controls, match stepping, force events, connection metrics, and persistence diagnostics. |
+
+## Feature status
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| Auth and roles | Complete | Fan signup/login and server-enforced admin routes are implemented. |
+| Live feed and scorecard | Complete | Sequenced balls, legal-ball overs, scorecards, replay, and reconnect catch-up are implemented. |
+| Predictions | Complete | One prediction per fan per over, over locking, scoring, and leaderboard updates are implemented. |
+| Fan chat | Complete | Realtime chat, five-message/ten-second rate limiting, and abuse moderation are implemented. |
+| Ask the Match | Complete | Answers are grounded in stored match facts, numerically checked, and refused when unsupported; deterministic fallback covers quota/timeouts. |
+| PWA and offline shell | Complete | Installable PWA assets and cached scorecard shell are included. |
+| Gemini ball commentary / AI innings summary | Partial | The live simulator currently publishes deterministic cricket-fact commentary and three-highlight summaries. Gemini helpers exist, but are not on the simulator delivery path. |
+| Durable production storage | Deployment-dependent | PostgreSQL support is implemented. Configure the SQL variables on the host; without them the service intentionally runs in memory-only demo mode. |
+| Redis multi-instance hub | Planned | The current event bus is process-local. Redis is documented as the next scale-out transport, not claimed as shipped. |
+| Voice Ask Match | Not implemented | This is a future bonus. |
 
 ## Architecture at a glance
 
@@ -67,7 +82,7 @@ npm run start      # production server (after npm run build)
 
 ## Configuration
 
-Copy `.env.example` to `.env` for local development. The demo works without any variables, using the in-memory store and simulated matches.
+Copy the checked-in [.env.example](.env.example) to `.env` for local development. The demo works without any variables, using the in-memory store and simulated matches.
 
 | Variable | Required for | Notes |
 | --- | --- | --- |
@@ -75,13 +90,29 @@ Copy `.env.example` to `.env` for local development. The demo works without any 
 | `SESSION_SECRET` | Durable auth | Use a long random value in production. |
 | `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD` | PostgreSQL persistence | Enables durable match, user, prediction, and chat data. |
 | `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | Drizzle tooling | Admin credentials used for schema/migration operations. |
-| `GEMINI_API_KEY` | AI features | Enables grounded commentary, moderation, summaries, and Q&A. |
+| `GEMINI_API_KEY` | AI features | Enables Gemini moderation and Ask Match. Ball commentary and demo summaries retain deterministic fallbacks. |
 | `GEMINI_MODEL` | AI model selection | Optional; defaults to `gemini-helium`. Temporary overloads automatically try Flash-Lite and Hydrogen. |
 | `CRICKET_API_KEY` | Real matches | Enables the external real-match provider; simulated data stays isolated. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Preconfigured admin | Optional; otherwise the first user can claim admin once. |
 | `REDIS_URL` | Multi-instance scaling | Optional pub/sub transport for horizontally scaled real-time servers. |
 
 Never commit `.env` files, service credentials, private keys, or API keys. Use the host’s secret manager/environment settings instead. On Render, either add `GEMINI_API_KEY` as an environment variable or create a Secret File named `GEMINI_API_KEY`; the server supports both.
+
+## Test logins
+
+No shared credentials are committed to the repository. For a local test account, use **Sign up** in the app with any disposable email and password. To test admin controls, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the local environment before starting the server, then sign in with those values. If those variables are absent, the first authenticated user can use the one-time admin claim flow exposed by the app.
+
+## AI usage log
+
+| Feature | Data sent to the model | Guardrails and fallback |
+| --- | --- | --- |
+| Ask the Match | The user question plus a fact sheet built from stored match, innings, scorecard, and ball data. | Numeric grounding verification, refusal of unsupported questions, model fallback order, timeout/quota handling, and deterministic scorecard answers. |
+| Fan chat moderation | The submitted chat text and a moderation instruction. | Deterministic severe-abuse blocking, a five-message/ten-second rate limit, and HTTP 422 for blocked messages. Gemini failure does not block the live match. |
+| Ball commentary | No model call on the current simulator path; the server builds a short `factText` line from the generated ball. | Deterministic output is always available. The Gemini commentary helper is present but not wired into the critical delivery path. |
+| Innings summary | No model call on the current demo path; the simulator builds three stored highlights from match facts. | Deterministic summary is always available. The optional Gemini summary helper is not currently wired into the simulator. |
+| Real-match enrichment | Only when the optional provider/search integration is configured. | Provider isolation, caching, quota handling, and source citations keep external data separate from the simulated match. |
+
+The Gemini key is read server-side only. Prompts are built from application data and the application does not intentionally store model credentials, bearer tokens, or raw secrets in the repository.
 
 ## Deploy to Render
 

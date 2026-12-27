@@ -96,6 +96,83 @@ simulator timer
 
 The store is also responsible for converting database rows into the shared domain types used by the API and browser.
 
+## Data model
+
+PostgreSQL is the durable model when SQL configuration is present. The in-memory store mirrors the same domain shape for the demo fallback. The main relationships are:
+
+```mermaid
+erDiagram
+    USERS ||--o{ PREDICTIONS : makes
+    USERS ||--o{ CHAT_MESSAGES : writes
+    MATCHES ||--o{ INNINGS : contains
+    MATCHES ||--o{ BALLS : contains
+    MATCHES ||--o{ PREDICTIONS : receives
+    MATCHES ||--o{ CHAT_MESSAGES : contains
+    MATCHES ||--o{ INNINGS_SUMMARIES : produces
+    REAL_MATCHES ||--o{ REAL_MATCH_COMMENTARY : has
+
+    USERS {
+        string id PK
+        string email
+        string role
+        string passwordHash
+    }
+    MATCHES {
+        string id PK
+        string seriesId
+        string status
+        int lastSeq
+    }
+    INNINGS {
+        string id PK
+        string matchId FK
+        int inningsNumber
+        int runs
+        int wickets
+    }
+    BALLS {
+        string id PK
+        string matchId FK
+        int seq
+        int over
+        int ball
+        int totalRuns
+    }
+    PREDICTIONS {
+        string id PK
+        string matchId FK
+        string userId FK
+        int innings
+        int over
+        string bucket
+    }
+    CHAT_MESSAGES {
+        string id PK
+        string matchId FK
+        string userId FK
+        string text
+        datetime createdAt
+    }
+    INNINGS_SUMMARIES {
+        string id PK
+        string matchId FK
+        int innings
+        json highlights
+    }
+    REAL_MATCHES {
+        string id PK
+        string provider
+        string status
+    }
+    REAL_MATCH_COMMENTARY {
+        string id PK
+        string realMatchId FK
+        string text
+    }
+```
+
+The schema also contains series, players, prediction scores, application metadata, and real-match synchronization state. `matchId + seq` is unique for balls, and prediction uniqueness is enforced for a user, innings, and over so replaying a request cannot create a second prediction.
+
 ## Real-time transport design
 
 `src/server/wsHub.ts` exposes two compatible live transports:
@@ -128,7 +205,7 @@ Chat has a per-user sliding-window limit of five messages per ten seconds. Sever
 - Responses are checked with numeric grounding verification before they are returned.
 - Out-of-scope questions are refused instead of being answered from outside knowledge.
 - If Gemini reaches its quota or times out, Ask Match switches to a deterministic scorecard-only mode for top scorer, wickets, score/run rate/extras, and recent-ball questions.
-- Commentary and innings summaries also retain deterministic cricket-fact fallbacks, so AI availability never stops the match feed.
+- The live simulator currently publishes deterministic `factText` commentary and deterministic three-highlight innings summaries. Gemini commentary and summary helpers remain isolated optional modules and are not on the critical delivery path yet.
 
 `src/shared/cricketEngine.ts` provides `buildGroundedFactSheet` and `verifyNumericGrounding`; the server never asks the model to invent the underlying match state.
 
@@ -151,6 +228,14 @@ Health: /api/health
 The production process is a single Node web service. PostgreSQL, Gemini, cricket-provider, Firebase, admin, and session settings are supplied through Render environment variables or secret files. The public client is served from the same service origin.
 
 GitHub Actions in `.github/workflows/ci.yml` runs on pushes and pull requests to `main` and performs dependency installation, TypeScript checking, tests, and a production client build.
+
+## Trade-offs
+
+- A single-origin Express service keeps deployment and the browser contract simple, but API, simulation, and realtime workloads will need to be split before very large scale.
+- The process-local event bus is fast and easy to reason about, but it does not fan out between multiple Node instances. Redis pub/sub is the planned replacement for horizontal scaling.
+- An in-memory read cache gives the live scorecard low latency, while PostgreSQL provides durability when configured. The deliberate memory-only fallback makes the demo resilient, but a production deployment without SQL can lose state on restart.
+- Gemini is optional and never blocks ball delivery. This improves reliability and cost control, but the current simulator uses deterministic commentary and summaries until those AI helpers are explicitly wired into an asynchronous worker path.
+- Supporting both Socket.IO and native WebSockets preserves the required `/ws` contract and improves browser ergonomics, at the cost of maintaining two realtime adapters.
 
 ## Repository map
 
