@@ -109,6 +109,19 @@ The core contract is documented in [docs/API.md](docs/API.md). The most importan
 | WebSocket | `/ws?matchId=<id>&since=<seq>` with ordered replay-before-live catch-up |
 | Fan features | predictions, leaderboard, moderated chat, and grounded match Q&A |
 
+## Admin capabilities
+
+The Admin Control Centre is protected by server-side role checks. An administrator can:
+
+- View connected-client counts, storage mode, stored users, predictions, chat totals, and the current match/simulator status.
+- Start, pause, resume, and reset the Demo Arena simulator.
+- Choose the simulator ball interval: 1, 2, 3, or 5 seconds.
+- Advance the next ball manually.
+- Trigger controlled demo events: four, six, wicket, wide, or no-ball.
+- Inspect sequence numbers, fan connections, current scorecards, and open any stored match from the admin overview.
+
+Admin controls affect simulator-backed fixtures only; they do not edit scores from the real-match provider. The protected routes are `GET /api/admin/overview` and `POST /api/matches/:id/simulate`. Configure `ADMIN_EMAIL` and `ADMIN_PASSWORD`, or use the one-time first-admin claim when no admin credentials are configured.
+
 ## Repository map
 
 ```text
