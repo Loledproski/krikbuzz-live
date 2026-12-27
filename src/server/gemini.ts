@@ -38,14 +38,19 @@ export function isTransientOverloadError(err: unknown): boolean {
     e?.status === 500 ||
     e?.status === 503 ||
     e?.status === 504 ||
-    /\b(500|503|504|UNAVAILABLE|high demand|overloaded|temporarily unavailable|try again later)\b/i.test(msg)
+    /\b(500|503|504|UNAVAILABLE|high demand|overloaded|temporarily unavailable|try again later)\b/i.test(msg) ||
+    /timed out|timeout|operation was aborted|abort/i.test(msg)
   );
 }
 
 function isQuotaError(err: unknown): boolean {
   const e = err as { status?: number; message?: string };
   const msg = e?.message ?? String(err);
-  return !isTransientOverloadError(err) && (e?.status === 429 || /RESOURCE_EXHAUSTED|429|Rate limit exceeded/i.test(msg));
+  return (
+    !isTransientOverloadError(err) &&
+    (e?.status === 429 ||
+      /RESOURCE_EXHAUSTED|429|Rate limit exceeded|daily quota|quota (?:has been )?reached|quota exceeded|free-tier/i.test(msg))
+  );
 }
 
 export function noteUpstreamError(err: unknown): { isQuota: boolean; isOverloaded: boolean; message: string } {
@@ -426,7 +431,7 @@ export async function answerMatchQuestion(params: {
       10000
     );
   } catch (err) {
-    const { isQuota, message } = noteUpstreamError(err);
+    const { isQuota, isOverloaded, message } = noteUpstreamError(err);
     if (isQuota) {
       return buildBasicMatchAnswer({
         question,
@@ -435,6 +440,16 @@ export async function answerMatchQuestion(params: {
         topScorer,
         topWicketTaker,
         reason: 'Gemini daily quota reached; using the verified scorecard instead.',
+      });
+    }
+    if (isOverloaded) {
+      return buildBasicMatchAnswer({
+        question,
+        scorecard,
+        balls,
+        topScorer,
+        topWicketTaker,
+        reason: 'Gemini is temporarily unavailable; using the verified scorecard instead.',
       });
     }
     throw Object.assign(new Error(`AI analysis failed: ${message}`), { status: 502 });
