@@ -1,5 +1,7 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool, type PoolClient } from 'pg';
+import path from 'node:path';
 import * as schema from './schema.ts';
 
 declare global {
@@ -88,3 +90,13 @@ export const createPool = () => {
 
 const pool = createPool();
 export const db = drizzle(pool, { schema });
+
+/**
+ * Apply checked-in Drizzle migrations before the store reads or writes data.
+ * This keeps a newly provisioned Render database from silently falling back
+ * to memory because its tables have not been created yet.
+ */
+export async function migratePostgresSchema(): Promise<void> {
+  if (!isPostgresConfigured()) return;
+  await migrate(db, { migrationsFolder: path.resolve(process.cwd(), 'drizzle') });
+}

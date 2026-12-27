@@ -24,6 +24,7 @@ import {
   type AuthedRequest,
 } from './src/server/auth.ts';
 import { answerMatchQuestion, moderateChatMessage } from './src/server/gemini.ts';
+import { migratePostgresSchema } from './src/db/index.ts';
 import { matchBus } from './src/server/pubsub.ts';
 import {
   fetchRealMatchGroundedLineup,
@@ -661,6 +662,9 @@ async function createServer() {
       });
     }
   }
+
+  // Create/update SQL tables before loading the durable match store.
+  await migratePostgresSchema();
 
   // Initialize PostgreSQL store (loads persisted matches, users, balls, predictions, chat)
   await store.initialize();
