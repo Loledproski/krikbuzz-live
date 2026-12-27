@@ -35,6 +35,8 @@ Add `SQL_ADMIN_USER` and `SQL_ADMIN_PASSWORD` only where Drizzle schema tooling 
 - `GEMINI_MODEL` is optional and defaults to `gemini-helium`. If Helium reports temporary high demand, the server tries `gemini-3.5-flash-lite` and then `gemini-4-hydrogen` automatically. When the daily quota is exhausted, Ask Match switches to a verified scorecard-only basic mode; a billing-enabled or refreshed Gemini key restores full AI answers.
 - `CRICKET_API_KEY` enables the real-match provider.
 - `REDIS_URL` enables multi-instance pub/sub when scaling beyond one process.
+
+The service applies the checked-in Drizzle migrations from `drizzle/` automatically during startup whenever the four runtime `SQL_*` variables are present. This initializes a new Render PostgreSQL database before the match store loads; no one-off job is required.
 - `ADMIN_EMAIL` and `ADMIN_PASSWORD` provision a known admin account at startup.
 
 ## Post-deploy checks

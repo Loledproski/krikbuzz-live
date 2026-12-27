@@ -76,9 +76,12 @@ Useful commands:
 ```bash
 npm run lint       # TypeScript validation
 npm test           # scoring-engine tests
+npm run test:live  # 50-client WebSocket latency + reconnect test against LIVE_URL
 npm run build      # production client build
 npm run start      # production server (after npm run build)
 ```
+
+`npm run test:live` targets the deployed Render URL by default. Set `LIVE_URL` to test another deployment and `CLIENTS` to change the client count. It reports the delivery spread for one live ball and verifies ordered replay after reconnecting with `since=<last-seq>`.
 
 ## Configuration
 
@@ -125,6 +128,8 @@ Health check:   /api/health
 ```
 
 See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full deployment checklist and production configuration notes.
+
+When SQL variables are present, the server applies the checked-in Drizzle migrations from `drizzle/` during startup before loading the match store. A newly created Render PostgreSQL instance therefore initializes itself without requiring a paid one-off job or shell session.
 
 ## API and real-time contracts
 
