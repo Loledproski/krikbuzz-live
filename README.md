@@ -76,11 +76,12 @@ Copy `.env.example` to `.env` for local development. The demo works without any 
 | `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD` | PostgreSQL persistence | Enables durable match, user, prediction, and chat data. |
 | `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD` | Drizzle tooling | Admin credentials used for schema/migration operations. |
 | `GEMINI_API_KEY` | AI features | Enables grounded commentary, moderation, summaries, and Q&A. |
+| `GEMINI_MODEL` | AI model selection | Optional; defaults to `gemini-helium`. Temporary overloads automatically try Flash-Lite and Hydrogen. |
 | `CRICKET_API_KEY` | Real matches | Enables the external real-match provider; simulated data stays isolated. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Preconfigured admin | Optional; otherwise the first user can claim admin once. |
 | `REDIS_URL` | Multi-instance scaling | Optional pub/sub transport for horizontally scaled real-time servers. |
 
-Never commit `.env` files, service credentials, private keys, or API keys. Use the host’s secret manager/environment settings instead.
+Never commit `.env` files, service credentials, private keys, or API keys. Use the host’s secret manager/environment settings instead. On Render, either add `GEMINI_API_KEY` as an environment variable or create a Secret File named `GEMINI_API_KEY`; the server supports both.
 
 ## Deploy to Render
 

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { GoogleGenAI } from '@google/genai';
 import {
   buildGroundedFactSheet,
@@ -13,7 +14,10 @@ import type {
   MatchScorecard,
 } from '../shared/types';
 
-export const MODEL_ID = 'gemini-helium';
+export const MODEL_ID = process.env.GEMINI_MODEL?.trim() || 'gemini-helium';
+export const FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const;
+
+const RENDER_GEMINI_SECRET_PATH = '/etc/secrets/GEMINI_API_KEY';
 
 let cachedClient: GoogleGenAI | null = null;
 // Circuit breaker when upstream reports 429 / quota exhaustion so requests fail fast instead of hanging 30s
@@ -27,27 +31,85 @@ export function getQuotaCooldownUntil(): string | null {
   return isQuotaCooldownActive() ? new Date(quotaCooldownUntil).toISOString() : null;
 }
 
-export function noteUpstreamError(err: unknown): { isQuota: boolean; message: string } {
+export function isTransientOverloadError(err: unknown): boolean {
   const e = err as { status?: number; message?: string };
   const msg = e?.message ?? String(err);
-  const isQuota = e?.status === 429 || /RESOURCE_EXHAUSTED|429|Rate limit exceeded/i.test(msg);
+  return (
+    e?.status === 500 ||
+    e?.status === 503 ||
+    e?.status === 504 ||
+    /\b(500|503|504|UNAVAILABLE|high demand|overloaded|temporarily unavailable|try again later)\b/i.test(msg)
+  );
+}
+
+function isQuotaError(err: unknown): boolean {
+  const e = err as { status?: number; message?: string };
+  const msg = e?.message ?? String(err);
+  return !isTransientOverloadError(err) && (e?.status === 429 || /RESOURCE_EXHAUSTED|429|Rate limit exceeded/i.test(msg));
+}
+
+export function noteUpstreamError(err: unknown): { isQuota: boolean; isOverloaded: boolean; message: string } {
+  const e = err as { status?: number; message?: string };
+  const msg = e?.message ?? String(err);
+  const isOverloaded = isTransientOverloadError(err);
+  const isQuota = isQuotaError(err);
   const isTimeout = /timed out/i.test(msg);
   if (isQuota) {
     quotaCooldownUntil = Date.now() + 5 * 60 * 1000;
-  } else if (isTimeout) {
+  } else if (isTimeout && !isOverloaded) {
     quotaCooldownUntil = Date.now() + 60 * 1000;
   }
-  return { isQuota, message: msg };
+  return { isQuota, isOverloaded, message: msg };
 }
 
-const INTERACTION_OPTIONS = {
-  retries: { strategy: 'none' as const },
-  timeout_ms: 8000,
-};
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function createInteractionWithFallback(
+  ai: GoogleGenAI,
+  buildParams: (model: string, isFallback: boolean) => Record<string, unknown>,
+  timeoutMs: number
+) {
+  const models = Array.from(new Set([MODEL_ID, ...FALLBACK_MODELS]));
+  let lastErr: unknown;
+
+  for (let i = 0; i < models.length; i += 1) {
+    const model = models[i];
+    try {
+      return await ai.interactions.create(
+        buildParams(model, i > 0) as never,
+        { retries: { strategy: 'none' }, timeout_ms: timeoutMs } as never
+      );
+    } catch (err) {
+      lastErr = err;
+      if (isQuotaError(err) || !isTransientOverloadError(err) || i === models.length - 1) {
+        throw err;
+      }
+      console.warn(`[gemini] ${model} is temporarily unavailable; trying ${models[i + 1]}`);
+      await sleep(350);
+    }
+  }
+
+  throw lastErr;
+}
+
+function getGeminiApiKey(): string {
+  const environmentKey = process.env.GEMINI_API_KEY?.trim();
+  if (environmentKey && environmentKey !== 'MY_GEMINI_API_KEY') {
+    return environmentKey;
+  }
+
+  try {
+    return fs.readFileSync(RENDER_GEMINI_SECRET_PATH, 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
 
 export function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
     return null;
   }
   if (!cachedClient) {
@@ -99,17 +161,16 @@ export async function generateBallCommentary(
       : 'You are a composed, authoritative Test-match cricket television analyst. Write exactly ONE crisp, measured, professional commentary sentence (max 22 words) describing ONLY the delivery facts provided. Never invent shot types, ball speeds, stadium crowd numbers, previous deliveries, or stats not present in the JSON. No quotes, no hashtags, no emojis.';
 
   try {
-    const interaction = await ai.interactions.create(
-      {
-        model: MODEL_ID,
+    const interaction = await createInteractionWithFallback(
+      ai,
+      (model, isFallback) => ({
+        model,
         system_instruction: systemInstruction,
         input: `Delivery data:\n${factPayload}`,
-        generation_config: {
-          thinking_level: 'minimal',
-        },
+        ...(isFallback ? {} : { generation_config: { thinking_level: 'minimal' } }),
         store: false,
-      },
-      INTERACTION_OPTIONS as never
+      }),
+      8000
     );
 
     const text = interaction.output_text?.trim().replace(/^["']|["']$/g, '');
@@ -151,15 +212,14 @@ export async function moderateChatMessage(text: string): Promise<{ allowed: bool
   }
 
   try {
-    const interaction = await ai.interactions.create(
-      {
-        model: MODEL_ID,
+    const interaction = await createInteractionWithFallback(
+      ai,
+      (model, isFallback) => ({
+        model,
         system_instruction:
           'You are a strict live-sports chat moderator. Allow normal passionate cricket banter, cheers, team rivalries, predictions, and emojis. Block hate speech, slurs, profanity, harassment, threats, sexual content, doxxing, or spam scams. Respond only with the required JSON schema.',
         input: `Fan message: "${cleaned}"`,
-        generation_config: {
-          thinking_level: 'minimal',
-        },
+        ...(isFallback ? {} : { generation_config: { thinking_level: 'minimal' } }),
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -173,8 +233,8 @@ export async function moderateChatMessage(text: string): Promise<{ allowed: bool
           },
         },
         store: false,
-      },
-      { retries: { strategy: 'none' }, timeout_ms: 4000 } as never
+      }),
+      4000
     );
 
     const raw = interaction.output_text?.trim();
@@ -244,9 +304,10 @@ export async function answerMatchQuestion(params: {
 
   let interaction;
   try {
-    interaction = await ai.interactions.create(
-      {
-        model: MODEL_ID,
+    interaction = await createInteractionWithFallback(
+      ai,
+      (model, isFallback) => ({
+        model,
         system_instruction:
           'You are Krikbuzz Live Match Analyst. Answer the fan question using ONLY the verified match facts provided below. ' +
           'STRICT RULES: ' +
@@ -255,9 +316,7 @@ export async function answerMatchQuestion(params: {
           '3. Cite only exact numbers present in the facts. Keep answers crisp (1-3 sentences). ' +
           '4. Include 1-3 short factsUsed strings summarizing the exact stat lines you used.',
         input: `VERIFIED MATCH FACTS:\n${contextText}\n\nFAN QUESTION: ${question}`,
-        generation_config: {
-          thinking_level: 'low',
-        },
+        ...(isFallback ? {} : { generation_config: { thinking_level: 'low' } }),
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -275,8 +334,8 @@ export async function answerMatchQuestion(params: {
           },
         },
         store: false,
-      },
-      { retries: { strategy: 'none' }, timeout_ms: 10000 } as never
+      }),
+      10000
     );
   } catch (err) {
     const { isQuota, message } = noteUpstreamError(err);
@@ -384,13 +443,14 @@ export async function generateInningsSummary(
       fallOfWickets: innings.fallOfWickets.slice(-3),
     });
 
-    const interaction = await ai.interactions.create(
-      {
-        model: MODEL_ID,
+    const interaction = await createInteractionWithFallback(
+      ai,
+      (model, isFallback) => ({
+        model,
         system_instruction:
           'Summarize this completed T20 innings using ONLY the provided JSON stats. Return 1 short summary sentence and exactly 3 concise highlight bullets. Never invent any stat.',
         input: facts,
-        generation_config: { thinking_level: 'minimal' },
+        ...(isFallback ? {} : { generation_config: { thinking_level: 'minimal' } }),
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -404,8 +464,8 @@ export async function generateInningsSummary(
           },
         },
         store: false,
-      },
-      INTERACTION_OPTIONS as never
+      }),
+      8000
     );
 
     const parsed = JSON.parse(interaction.output_text ?? '{}') as {
