@@ -32,7 +32,7 @@ Add `SQL_ADMIN_USER` and `SQL_ADMIN_PASSWORD` only where Drizzle schema tooling 
 ## Optional integrations
 
 - `GEMINI_API_KEY` enables grounded commentary, moderation, summaries, and Q&A. On Render it can be an environment variable or a Secret File named `GEMINI_API_KEY`.
-- `GEMINI_MODEL` is optional and defaults to `gemini-helium`. If Helium reports temporary high demand, the server tries `gemini-3.5-flash-lite` and then `gemini-4-hydrogen` automatically. Daily quota errors still require a billing-enabled or refreshed Gemini key.
+- `GEMINI_MODEL` is optional and defaults to `gemini-helium`. If Helium reports temporary high demand, the server tries `gemini-3.5-flash-lite` and then `gemini-4-hydrogen` automatically. When the daily quota is exhausted, Ask Match switches to a verified scorecard-only basic mode; a billing-enabled or refreshed Gemini key restores full AI answers.
 - `CRICKET_API_KEY` enables the real-match provider.
 - `REDIS_URL` enables multi-instance pub/sub when scaling beyond one process.
 - `ADMIN_EMAIL` and `ADMIN_PASSWORD` provision a known admin account at startup.
@@ -51,6 +51,6 @@ Then open the homepage, enter Demo Arena, confirm the score advances, and verify
 | --- | --- |
 | Build fails at dependency resolution | Keep `package-lock.json` committed and use `npm ci`; the project pins a Vite-compatible `esbuild`. |
 | Service starts but persistence is disabled | Check the four `SQL_*` runtime variables and database network access. |
-| AI panels show an unavailable state | Add `GEMINI_API_KEY` to the service environment or as a Render Secret File named `GEMINI_API_KEY`; inspect the deploy logs for quota errors. |
+| AI panels show an unavailable state | Add `GEMINI_API_KEY` to the service environment or as a Render Secret File named `GEMINI_API_KEY`; inspect the deploy logs for authentication errors. Ask Match remains available in basic mode during quota exhaustion. |
 | Real Matches is empty | Add `CRICKET_API_KEY`; the empty state is intentional when no provider is configured. |
 | WebSocket clients cannot reconnect | Confirm the service is a Web Service and that the client and server use the same origin paths `/socket.io` and `/ws`. |

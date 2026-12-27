@@ -256,6 +256,92 @@ export async function moderateChatMessage(text: string): Promise<{ allowed: bool
   }
 }
 
+function buildBasicMatchAnswer(params: {
+  question: string;
+  scorecard: MatchScorecard;
+  balls: BallEvent[];
+  topScorer: ReturnType<typeof buildGroundedFactSheet>['topScorer'];
+  topWicketTaker: ReturnType<typeof buildGroundedFactSheet>['topWicketTaker'];
+  reason: string;
+}): AskResponse {
+  const { question, scorecard, balls, topScorer, topWicketTaker, reason } = params;
+  const normalizedQuestion = question.toLowerCase();
+  const currentInnings =
+    scorecard.innings.find((innings) => innings.innings === scorecard.currentInnings) ??
+    scorecard.innings.at(-1);
+  const scoreLine = currentInnings
+    ? `${currentInnings.battingTeam} are ${currentInnings.runs}/${currentInnings.wickets} after ${currentInnings.overs} overs at a run rate of ${currentInnings.runRate}.`
+    : 'The current scorecard is not available yet.';
+  const basicFact = `Basic grounded mode: ${reason}`;
+
+  if (/(top scorer|most runs|highest score|leading scorer|best batter)/i.test(normalizedQuestion)) {
+    const answer = topScorer
+      ? `${topScorer.name} is the top scorer overall with ${topScorer.runs} runs off ${topScorer.balls} balls.`
+      : 'No batter statistics are available yet.';
+    return {
+      answer,
+      grounded: true,
+      refused: false,
+      factsUsed: [basicFact, answer],
+      question,
+      answeredAt: new Date().toISOString(),
+    };
+  }
+
+  if (/(most wickets|top wicket|leading wicket|best bowler|wicket[- ]?taker)/i.test(normalizedQuestion)) {
+    const answer = topWicketTaker
+      ? `${topWicketTaker.name} leads the wicket-takers with ${topWicketTaker.wickets} wickets for ${topWicketTaker.runs} runs.`
+      : 'No bowling statistics are available yet.';
+    return {
+      answer,
+      grounded: true,
+      refused: false,
+      factsUsed: [basicFact, answer],
+      question,
+      answeredAt: new Date().toISOString(),
+    };
+  }
+
+  if (/(run rate|run[- ]rate|crr|extras|score|overs|how many runs)/i.test(normalizedQuestion)) {
+    const extras = currentInnings
+      ? ` Extras: ${currentInnings.extras.total} (${currentInnings.extras.wides} wides, ${currentInnings.extras.noBalls} no-balls, ${currentInnings.extras.byes} byes, ${currentInnings.extras.legByes} leg-byes).`
+      : '';
+    const answer = `${scoreLine}${extras}`;
+    return {
+      answer,
+      grounded: true,
+      refused: false,
+      factsUsed: [basicFact, answer],
+      question,
+      answeredAt: new Date().toISOString(),
+    };
+  }
+
+  if (/(last few|recent|latest|what happened)/i.test(normalizedQuestion)) {
+    const recentBalls = balls.slice(-6);
+    const answer = recentBalls.length > 0
+      ? `The latest ${recentBalls.length} deliveries: ${recentBalls.map((ball) => `${ball.overNotation} — ${ball.factText}`).join(' ')}`
+      : 'No recent deliveries are available yet.';
+    return {
+      answer,
+      grounded: true,
+      refused: false,
+      factsUsed: [basicFact, `${recentBalls.length} recent deliveries`],
+      question,
+      answeredAt: new Date().toISOString(),
+    };
+  }
+
+  return {
+    answer: `I can only answer from the stored match data. ${scoreLine}`,
+    grounded: true,
+    refused: true,
+    factsUsed: [basicFact],
+    question,
+    answeredAt: new Date().toISOString(),
+  };
+}
+
 /**
  * Grounded "Ask the Match" answering strictly from stored balls/scorecard stats.
  * Enforces post-generation numeric verification so invented stats are never returned.
@@ -294,12 +380,14 @@ export async function answerMatchQuestion(params: {
   }
 
   if (isQuotaCooldownActive()) {
-    throw Object.assign(
-      new Error(
-        'The Gemini API free-tier daily quota has been reached. Upgrade or select a billing-enabled key in Settings > Secrets to continue asking match questions.'
-      ),
-      { status: 429 }
-    );
+    return buildBasicMatchAnswer({
+      question,
+      scorecard,
+      balls,
+      topScorer,
+      topWicketTaker,
+      reason: 'Gemini daily quota reached; using the verified scorecard instead.',
+    });
   }
 
   let interaction;
@@ -340,12 +428,14 @@ export async function answerMatchQuestion(params: {
   } catch (err) {
     const { isQuota, message } = noteUpstreamError(err);
     if (isQuota) {
-      throw Object.assign(
-        new Error(
-          'The Gemini API free-tier daily quota has been reached. Upgrade or select a billing-enabled key in Settings > Secrets to continue asking match questions.'
-        ),
-        { status: 429 }
-      );
+      return buildBasicMatchAnswer({
+        question,
+        scorecard,
+        balls,
+        topScorer,
+        topWicketTaker,
+        reason: 'Gemini daily quota reached; using the verified scorecard instead.',
+      });
     }
     throw Object.assign(new Error(`AI analysis failed: ${message}`), { status: 502 });
   }
